@@ -1492,76 +1492,214 @@ function drawScreen(w) {
   g.fillText(S.infAmmo ? '∞' : String(w.ammo), W / 2, 80);
   w.screenTex.needsUpdate = true;
 }
+/* ---- weapon models ----
+   Original designs. Each part is a side profile (u = forward along the barrel, v = up, metres)
+   extruded to its thickness with a small bevel so edges catch the light; details (rail teeth,
+   accessory slots, ports, ejection port, sights) are added on top. */
+const gunWear = canvasTex(128, 128, (g, w, h) => {
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 2500; i++) { const v = 200 + Math.random() * 55 | 0; g.fillStyle = `rgba(${v},${v},${v},.5)`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1); }
+}, [8, 8]);
+const GM = {
+  poly: new THREE.MeshStandardMaterial({ color: '#1e2023', roughness: 0.62, metalness: 0.12, map: gunWear }),
+  metal: new THREE.MeshStandardMaterial({ color: '#2b2d30', roughness: 0.34, metalness: 0.78, map: gunWear }),
+  steel: new THREE.MeshStandardMaterial({ color: '#3c3e41', roughness: 0.28, metalness: 0.9 }),
+  fde: new THREE.MeshStandardMaterial({ color: '#8b7558', roughness: 0.58, metalness: 0.2, map: gunWear }),
+  olive: new THREE.MeshStandardMaterial({ color: '#4d523f', roughness: 0.6, metalness: 0.15, map: gunWear }),
+  grey: new THREE.MeshStandardMaterial({ color: '#45484c', roughness: 0.5, metalness: 0.35, map: gunWear }),
+  rubber: new THREE.MeshStandardMaterial({ color: '#121314', roughness: 0.95 }),
+  hole: new THREE.MeshStandardMaterial({ color: '#08090a', roughness: 0.9 }),
+  brass: new THREE.MeshStandardMaterial({ color: '#b8923f', roughness: 0.3, metalness: 0.9 }),
+  shell: new THREE.MeshStandardMaterial({ color: '#7d1f18', roughness: 0.55 }),
+  lens: new THREE.MeshStandardMaterial({ color: '#203a46', roughness: 0.05, metalness: 0.6, emissive: '#0d1d24' }),
+};
+function gunKit(g) {
+  const K = {};
+  K.slab = (pts, thick, mat, o = {}) => {
+    const s = new THREE.Shape(); s.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0], pts[i][1]); s.closePath();
+    for (const hp of o.holes || []) { const h = new THREE.Path(); h.moveTo(hp[0][0], hp[0][1]); for (let i = 1; i < hp.length; i++) h.lineTo(hp[i][0], hp[i][1]); h.closePath(); s.holes.push(h); }
+    const bev = o.bev ?? 0.0025;
+    const geo = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: bev > 0, bevelThickness: bev, bevelSize: bev, bevelSegments: 2, curveSegments: 4 });
+    geo.rotateY(Math.PI / 2); // shape x (forward) → -z, extrusion → +x
+    geo.translate(-thick / 2 + (o.x || 0), 0, 0);
+    const m = new THREE.Mesh(geo, mat); g.add(m); return m;
+  };
+  // box: width (x), height (y), length (along barrel), centred at forward u, height v, side x
+  K.box = (sx, sy, len, u, v, mat, x = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, len), mat); m.position.set(x, v, -u); g.add(m); return m; };
+  // cylinder along the barrel axis from u0 forward
+  K.tube = (r, len, u0, v, mat, seg = 18, x = 0, r2) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r2 ?? r, len, seg), mat); m.rotation.x = -Math.PI / 2; m.position.set(x, v, -(u0 + len / 2)); g.add(m); return m; };
+  // picatinny rail with cross slots
+  K.rail = (u0, u1, v) => {
+    K.box(0.024, 0.006, u1 - u0, (u0 + u1) / 2, v + 0.003, GM.metal);
+    for (let u = u0 + 0.004; u < u1 - 0.003; u += 0.0105) K.box(0.027, 0.0045, 0.0055, u, v + 0.0083, GM.metal);
+  };
+  // recessed accessory slots on both sides of a handguard
+  K.slots = (u0, n, step, v, halfW, len = 0.026, h = 0.009) => { for (let i = 0; i < n; i++) for (const sx of [-1, 1]) K.box(0.003, h, len, u0 + i * step, v, GM.hole, sx * halfW); };
+  // pistol grip + trigger group (shared by every design)
+  K.grip = (mat) => {
+    K.slab([[-0.006, -0.018], [0.042, -0.018], [0.037, -0.036], [0.029, -0.052], [0.033, -0.07], [0.027, -0.09], [0.012, -0.118], [-0.022, -0.128], [-0.034, -0.12], [-0.03, -0.1], [-0.02, -0.06], [-0.016, -0.034]], 0.03, mat);
+    K.slab([[0.034, -0.018], [0.082, -0.018], [0.08, -0.058], [0.036, -0.06]], 0.011, GM.metal, { holes: [[[0.041, -0.024], [0.074, -0.024], [0.072, -0.052], [0.041, -0.053]]], bev: 0.0012 });
+    K.slab([[0.054, -0.019], [0.06, -0.019], [0.057, -0.034], [0.051, -0.045], [0.048, -0.043], [0.052, -0.032]], 0.006, GM.steel, { bev: 0.001 });
+  };
+  K.buttpad = (u, v0, v1, w) => K.slab([[u, v0], [u - 0.016, v0 + 0.003], [u - 0.016, v1 - 0.003], [u, v1]], w, GM.rubber, { bev: 0.003 });
+  return K;
+}
+// holographic sight on the top rail; returns the window centre height (the aiming line)
+function holoSight(g, K, base, uc) {
+  const ww = 0.088, wh = 0.066, dz = 0.085;
+  const u0 = uc - dz / 2, u1 = uc + dz / 2;
+  K.slab([[u0 - 0.01, base - 0.01], [u1 + 0.006, base - 0.01], [u1 + 0.006, base + 0.011], [u0 - 0.01, base + 0.011]], 0.066, GM.poly, { bev: 0.003 });       // body / battery housing
+  K.box(0.03, 0.01, 0.03, uc, base - 0.014, GM.metal);                                                                                                       // rail clamp
+  K.tube(0.006, 0.01, uc - 0.01, base - 0.006, GM.metal, 10, 0.038).rotation.set(0, 0, Math.PI / 2);                                                      // clamp knob
+  for (const sx of [-1, 1]) K.slab([[u0, base + 0.008], [u1, base + 0.008], [u1 - 0.004, base + wh + 0.012], [u0 + 0.008, base + wh + 0.012]], 0.0065, GM.poly, { x: sx * (ww / 2 + 0.0034), bev: 0.0015 });
+  K.slab([[u0 + 0.004, base + wh + 0.008], [u1 + 0.004, base + wh + 0.008], [u1 - 0.004, base + wh + 0.016], [u0 + 0.012, base + wh + 0.016]], ww + 0.014, GM.poly, { bev: 0.002 }); // hood
+  for (let i = 0; i < 3; i++) K.box(0.012, 0.005, 0.008, u0 + 0.012 + i * 0.012, base + 0.012, GM.hole, ww / 2 + 0.008);                                   // buttons
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(ww, wh), new THREE.MeshStandardMaterial({ color: '#7fb6c8', transparent: true, opacity: 0.14, roughness: 0.05, metalness: 0.5, depthWrite: false }));
+  glass.position.set(0, base + 0.011 + wh / 2, -u1 + 0.004); g.add(glass);
+  return base + 0.011 + wh / 2;
+}
 function buildGun(w) {
-  const g = new THREE.Group();
-  const black = new THREE.MeshStandardMaterial({ color: '#33363a', roughness: 0.5, metalness: 0.55 });
-  const poly = new THREE.MeshStandardMaterial({ color: new THREE.Color(w.color).multiplyScalar(1.35), roughness: 0.7, metalness: 0.15 });
-  const steel = new THREE.MeshStandardMaterial({ color: '#3a3c3f', roughness: 0.35, metalness: 0.85 });
-  const L = w.len;
-  const B = (sx, sy, sz, x, y, z, m, rx = 0) => { const me = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); me.position.set(x, y, z); me.rotation.x = rx; g.add(me); return me; };
-  const C = (r, len, x, y, z, m, seg = 12) => { const me = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, seg), m); me.rotation.x = Math.PI / 2; me.position.set(x, y, z); g.add(me); return me; };
-  // receiver
-  B(0.06, 0.07, L * 0.42, 0, 0.02, -L * 0.1, poly);
-  B(0.054, 0.05, L * 0.28, 0, -0.035, -L * 0.06, black);
-  // handguard + rail slots
-  const hgLen = L * 0.36, hgZ = -L * 0.31 - hgLen / 2 + 0.02;
-  B(0.066, 0.07, hgLen, 0, 0.012, hgZ, poly);
-  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) B(0.004, 0.018, hgLen / 6, s * 0.034, 0.012, hgZ - hgLen / 2 + hgLen * (i + 0.6) / 4.4, black);
-  // top rail
-  B(0.03, 0.014, L * 0.72, 0, 0.055, -L * 0.3, black);
-  for (let i = 0; i < 16; i++) B(0.034, 0.006, 0.008, 0, 0.064, -L * 0.62 + i * L * 0.043, black);
-  // barrel & muzzle device
-  const bEnd = hgZ - hgLen / 2;
-  C(w.id === 'sg' ? 0.02 : 0.012, 0.13, 0, 0.015, bEnd - 0.065, steel);
-  C(w.id === 'sg' ? 0.024 : 0.019, 0.06, 0, 0.015, bEnd - 0.155, black, 8);
-  // grip, trigger guard, charging handle
-  B(0.046, 0.12, 0.055, 0, -0.1, 0.035, black, 0.32);
-  B(0.008, 0.008, 0.07, 0, -0.07, -0.02, black);
-  B(0.07, 0.014, 0.025, 0, 0.04, 0.09, black);
-  // stock
-  B(0.05, 0.075, 0.2, 0, -0.012, 0.22, poly);
-  B(0.056, 0.11, 0.025, 0, -0.025, 0.33, black);
-  // magazine
-  if (w.mag3d === 'curved') { B(0.042, 0.1, 0.07, 0, -0.1, -L * 0.17, black, 0.1); B(0.042, 0.09, 0.068, 0, -0.18, -L * 0.17 - 0.016, black, 0.32); }
-  else if (w.mag3d === 'straight') B(0.04, w.id === 'smg' ? 0.2 : 0.13, 0.06, 0, -0.1 - (w.id === 'smg' ? 0.05 : 0.015), -L * 0.17, black, 0.05);
-  else if (w.mag3d === 'box') { B(0.09, 0.12, 0.12, -0.015, -0.11, -L * 0.15, poly); B(0.02, 0.05, 0.05, 0.04, -0.06, -L * 0.15, black); }
-  else if (w.mag3d === 'tube') { C(0.018, hgLen + 0.08, 0, -0.03, hgZ - 0.04, steel); B(0.07, 0.06, hgLen * 0.55, 0, -0.03, hgZ - 0.02, black); }
-  // optic
-  if (w.sight === 'scope') {
-    C(0.03, 0.26, 0, 0.1, -0.08, black, 16);
-    C(0.038, 0.06, 0, 0.1, -0.22, black, 16);
-    C(0.034, 0.05, 0, 0.1, 0.05, black, 16);
-    B(0.03, 0.04, 0.03, 0, 0.073, -0.12, black); B(0.03, 0.04, 0.03, 0, 0.073, -0.02, black);
-    w.sightY = 0.1;
+  const g = new THREE.Group(), K = gunKit(g);
+  let tipU, leftHand, sightY = 0.1175, holoBase = 0.077, holoU = 0.045, ejectU = 0.07;
+  if (w.id === 'ar') {
+    // modern carbine: tan upper + long free-float handguard, black lower, skeletal stock
+    K.slab([[-0.06, 0.02], [0.2, 0.02], [0.2, 0.062], [0.19, 0.067], [-0.05, 0.067], [-0.06, 0.058]], 0.054, GM.fde);
+    K.box(0.004, 0.022, 0.058, 0.07, 0.04, GM.hole, 0.029);                                    // ejection port
+    K.tube(0.008, 0.016, 0.025, 0.048, GM.metal, 10, 0.031).rotation.set(0, 0, Math.PI / 2);  // forward assist
+    K.slab([[-0.055, 0.022], [0.17, 0.022], [0.17, 0.0], [0.158, -0.02], [0.075, -0.02], [0.065, -0.018], [0.0, -0.018], [-0.02, -0.028], [-0.045, -0.028], [-0.055, -0.008]], 0.05, GM.poly);
+    K.slab([[0.074, -0.018], [0.162, -0.018], [0.166, -0.048], [0.07, -0.048]], 0.054, GM.poly);  // flared magwell
+    K.slab([[0.087, -0.046], [0.152, -0.046], [0.168, -0.095], [0.192, -0.152], [0.206, -0.198], [0.146, -0.214], [0.131, -0.162], [0.108, -0.102]], 0.026, GM.poly); // curved magazine
+    K.slab([[0.142, -0.205], [0.21, -0.19], [0.215, -0.205], [0.146, -0.226]], 0.03, GM.poly);
+    for (let i = 0; i < 4; i++) K.box(0.028, 0.004, 0.035, 0.122 + i * 0.012, -0.09 - i * 0.025, GM.hole);
+    K.grip(GM.poly);
+    K.slab([[0.2, -0.008], [0.2, 0.067], [0.555, 0.067], [0.565, 0.058], [0.565, 0.004], [0.552, -0.012], [0.212, -0.012]], 0.058, GM.fde);   // handguard
+    K.slots(0.245, 6, 0.052, 0.03, 0.0305); K.slots(0.245, 6, 0.052, -0.004, 0.0305, 0.026, 0.006);
+    K.rail(-0.055, 0.56, 0.067);
+    K.tube(0.011, 0.095, 0.565, 0.03, GM.steel);
+    K.tube(0.016, 0.058, 0.655, 0.03, GM.metal, 8);                                            // compensator
+    for (const u of [0.668, 0.684, 0.7]) { K.box(0.036, 0.006, 0.006, u, 0.03, GM.hole); K.box(0.008, 0.004, 0.007, u, 0.046, GM.hole); }
+    K.tube(0.016, 0.2, -0.26, 0.03, GM.poly);                                                   // buffer tube
+    K.slab([[-0.11, 0.056], [-0.3, 0.047], [-0.315, 0.04], [-0.315, -0.074], [-0.296, -0.08], [-0.18, -0.02], [-0.11, 0.012]], 0.044, GM.poly, { holes: [[[-0.2, 0.034], [-0.289, 0.03], [-0.289, -0.046], [-0.222, -0.01]]] });
+    K.buttpad(-0.315, -0.082, 0.046, 0.05);
+    K.box(0.05, 0.008, 0.022, -0.05, 0.061, GM.metal); K.box(0.012, 0.006, 0.012, -0.045, 0.061, GM.metal, 0.03);   // charging handle
+    K.box(0.02, 0.012, 0.018, 0.538, 0.082, GM.poly);                                           // folded front sight
+    K.slab([[0.33, -0.012], [0.402, -0.012], [0.37, -0.046], [0.343, -0.042]], 0.03, GM.poly);  // angled foregrip
+    tipU = 0.715; leftHand = [-0.005, -0.04, 0.36];
+  } else if (w.id === 'smg') {
+    // compact grey polymer SMG with integral suppressor and folding skeleton stock
+    K.slab([[-0.045, 0.0], [0.205, 0.0], [0.205, 0.062], [0.195, 0.067], [-0.035, 0.067], [-0.045, 0.056]], 0.056, GM.grey);
+    K.box(0.004, 0.02, 0.05, 0.075, 0.04, GM.hole, 0.03);
+    K.slab([[-0.035, 0.002], [0.17, 0.002], [0.165, -0.028], [-0.02, -0.03]], 0.05, GM.poly);
+    K.slab([[0.1, -0.028], [0.142, -0.028], [0.147, -0.205], [0.106, -0.205]], 0.024, GM.poly);  // straight magazine
+    K.slab([[0.102, -0.2], [0.151, -0.2], [0.153, -0.215], [0.1, -0.215]], 0.028, GM.poly);
+    K.grip(GM.poly);
+    K.slab([[0.2, 0.004], [0.2, 0.062], [0.33, 0.062], [0.34, 0.054], [0.34, 0.012], [0.33, 0.004]], 0.056, GM.grey);
+    K.slots(0.228, 2, 0.05, 0.033, 0.0295);
+    K.rail(-0.03, 0.335, 0.067);
+    K.tube(0.023, 0.18, 0.34, 0.034, GM.metal, 20);                                             // suppressor
+    for (const u of [0.345, 0.515]) K.tube(0.0238, 0.006, u, 0.034, GM.poly, 20);
+    K.slab([[-0.045, 0.048], [-0.255, 0.043], [-0.27, 0.035], [-0.27, -0.06], [-0.254, -0.066], [-0.2, -0.02], [-0.045, 0.002]], 0.02, GM.poly, { holes: [[[-0.065, 0.034], [-0.248, 0.03], [-0.248, -0.046], [-0.206, -0.008], [-0.065, 0.014]]] });
+    K.buttpad(-0.27, -0.068, 0.04, 0.03);
+    K.box(0.012, 0.03, 0.012, -0.04, 0.03, GM.metal, 0.03);                                    // stock hinge
+    K.box(0.04, 0.008, 0.02, 0.03, 0.06, GM.metal, 0.025);                                      // side charging handle
+    tipU = 0.525; leftHand = [-0.008, -0.004, 0.28];
+  } else if (w.id === 'sg') {
+    // pump shotgun: black receiver, side-saddle shells, ribbed pump, thumbhole stock
+    K.slab([[-0.05, -0.03], [0.2, -0.03], [0.2, 0.058], [0.19, 0.063], [-0.04, 0.063], [-0.05, 0.05]], 0.056, GM.metal);
+    K.box(0.004, 0.024, 0.07, 0.08, 0.028, GM.hole, 0.029);
+    for (let i = 0; i < 4; i++) { const s = K.tube(0.0105, 0.06, 0, 0.018, GM.shell, 12, -0.037); s.rotation.set(0, 0, 0); s.position.set(-0.037, 0.018, -(0.03 + i * 0.026)); const c = K.tube(0.011, 0.014, 0, 0.0, GM.brass, 12, -0.037); c.rotation.set(0, 0, 0); c.position.set(-0.037, -0.017, -(0.03 + i * 0.026)); }
+    K.box(0.006, 0.05, 0.12, 0.069, 0.018, GM.poly, -0.03);                                     // saddle plate
+    K.grip(GM.poly);
+    K.rail(-0.03, 0.19, 0.063);
+    K.tube(0.017, 0.5, 0.2, 0.036, GM.steel);                                                   // barrel
+    K.tube(0.0155, 0.43, 0.2, -0.005, GM.metal);                                                // magazine tube
+    K.box(0.036, 0.06, 0.018, 0.64, 0.016, GM.metal);                                          // barrel clamp
+    K.tube(0.003, 0.006, 0.0, 0.0, GM.brass, 8).position.set(0, 0.057, -0.69);                  // front bead
+    const pump = new THREE.Group(); g.add(pump);
+    const PK = gunKit(pump);
+    PK.slab([[0.255, -0.03], [0.445, -0.03], [0.452, -0.02], [0.452, 0.02], [0.25, 0.02], [0.247, -0.02]], 0.062, GM.poly, { bev: 0.004 });
+    for (let u = 0.27; u < 0.44; u += 0.018) PK.box(0.067, 0.004, 0.006, u, -0.006, GM.hole);
+    w.pumpG = pump;
+    K.slab([[-0.05, 0.048], [-0.32, 0.034], [-0.335, 0.028], [-0.335, -0.085], [-0.32, -0.09], [-0.18, -0.04], [-0.05, -0.03]], 0.044, GM.poly, { holes: [[[-0.11, 0.022], [-0.205, 0.016], [-0.205, -0.02], [-0.12, -0.014]]] });
+    K.buttpad(-0.335, -0.09, 0.032, 0.05);
+    tipU = 0.7; leftHand = [-0.004, -0.038, 0.35];
+  } else if (w.id === 'lmg') {
+    // belt-fed style LMG: olive furniture, box ammo pouch, ventilated barrel shroud, carry handle, folded bipod
+    K.slab([[-0.06, -0.03], [0.28, -0.03], [0.28, 0.06], [0.27, 0.067], [-0.05, 0.067], [-0.06, 0.05]], 0.07, GM.metal);
+    K.slab([[0.1, 0.067], [0.27, 0.067], [0.262, 0.085], [0.12, 0.088], [0.1, 0.08]], 0.068, GM.metal);  // feed cover
+    K.tube(0.006, 0.074, 0, 0, GM.steel, 10).rotation.set(0, 0, Math.PI / 2); g.children[g.children.length - 1].position.set(0, 0.078, -0.105);
+    K.box(0.004, 0.024, 0.07, 0.07, 0.025, GM.hole, 0.036);
+    K.slab([[0.075, -0.03], [0.205, -0.03], [0.205, -0.175], [0.075, -0.175]], 0.088, GM.olive, { x: -0.012, bev: 0.006 });   // ammo box
+    for (const v of [-0.07, -0.13]) K.box(0.092, 0.008, 0.132, 0.14, v, GM.poly, -0.012);
+    K.box(0.03, 0.02, 0.03, 0.14, -0.04, GM.metal, 0.04);
+    K.grip(GM.poly);
+    K.slab([[0.28, -0.022], [0.4, -0.022], [0.405, -0.012], [0.405, 0.05], [0.28, 0.05]], 0.064, GM.olive);       // handguard
+    K.slots(0.3, 2, 0.05, 0.015, 0.033);
+    K.rail(-0.055, 0.265, 0.067);
+    K.tube(0.024, 0.2, 0.405, 0.025, GM.metal, 16);                                             // barrel shroud
+    for (let i = 0; i < 5; i++) for (const sx of [-1, 1]) K.box(0.004, 0.009, 0.018, 0.425 + i * 0.035, 0.025, GM.hole, sx * 0.024);
+    K.tube(0.014, 0.08, 0.605, 0.025, GM.steel);
+    K.tube(0.017, 0.055, 0.685, 0.025, GM.metal, 6);                                            // flash hider
+    for (const u of [0.7, 0.72]) K.box(0.036, 0.005, 0.01, u, 0.025, GM.hole);
+    K.slab([[0.33, 0.05], [0.45, 0.05], [0.45, 0.092], [0.43, 0.098], [0.35, 0.098], [0.33, 0.092]], 0.014, GM.olive, { holes: [[[0.345, 0.056], [0.435, 0.056], [0.435, 0.086], [0.345, 0.086]]] }); // carry handle
+    for (const sx of [-1, 1]) K.box(0.008, 0.008, 0.18, 0.52, -0.004, GM.metal, sx * 0.01);     // folded bipod
+    K.slab([[-0.06, 0.052], [-0.33, 0.036], [-0.345, 0.03], [-0.345, -0.09], [-0.33, -0.095], [-0.2, -0.042], [-0.06, -0.03]], 0.05, GM.olive);
+    K.buttpad(-0.345, -0.096, 0.036, 0.054);
+    tipU = 0.74; leftHand = [-0.004, -0.032, 0.345];
   } else {
-    // open-window holographic sight: base, side posts, hood, tinted glass
-    const ww = 0.088, wh = 0.066, base = 0.075, zc = -0.045, dz = 0.085;
-    B(0.07, 0.022, dz + 0.03, 0, base, zc, black);
-    for (const s of [-1, 1]) B(0.007, wh + 0.008, dz, s * (ww / 2 + 0.0035), base + 0.011 + wh / 2, zc, black);
-    B(ww + 0.016, 0.007, dz + 0.01, 0, base + 0.011 + wh + 0.0035, zc, black);
-    B(0.024, 0.016, 0.02, ww / 2 + 0.018, base + 0.04, zc + 0.02, black);
-    const glass = new THREE.Mesh(new THREE.PlaneGeometry(ww, wh), new THREE.MeshStandardMaterial({ color: '#7fb6c8', transparent: true, opacity: 0.12, roughness: 0.05, metalness: 0.5, depthWrite: false }));
-    glass.position.set(0, base + 0.011 + wh / 2, zc - dz / 2 + 0.005); g.add(glass);
-    w.sightY = base + 0.011 + wh / 2;
+    // marksman rifle: tan furniture, long handguard, fluted barrel, big muzzle brake, variable scope
+    K.slab([[-0.06, 0.02], [0.2, 0.02], [0.2, 0.062], [0.19, 0.067], [-0.05, 0.067], [-0.06, 0.058]], 0.056, GM.fde);
+    K.box(0.004, 0.022, 0.058, 0.07, 0.04, GM.hole, 0.03);
+    K.slab([[-0.055, 0.022], [0.17, 0.022], [0.17, 0.0], [0.158, -0.02], [0.075, -0.02], [0.065, -0.018], [0.0, -0.018], [-0.02, -0.028], [-0.045, -0.028], [-0.055, -0.008]], 0.05, GM.poly);
+    K.slab([[0.088, -0.02], [0.152, -0.02], [0.156, -0.125], [0.092, -0.125]], 0.028, GM.poly);   // 10-round magazine
+    K.slab([[0.088, -0.12], [0.158, -0.12], [0.16, -0.135], [0.086, -0.135]], 0.031, GM.poly);
+    K.grip(GM.poly);
+    K.slab([[0.2, -0.008], [0.2, 0.067], [0.62, 0.067], [0.63, 0.058], [0.63, 0.004], [0.618, -0.012], [0.212, -0.012]], 0.058, GM.fde);
+    K.slots(0.24, 7, 0.052, 0.03, 0.0305);
+    K.rail(-0.055, 0.625, 0.067);
+    K.tube(0.0125, 0.16, 0.63, 0.03, GM.steel);
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; K.box(0.003, 0.003, 0.15, 0.71, 0.03 + Math.sin(a) * 0.012, GM.hole, Math.cos(a) * 0.012); } // flutes
+    K.tube(0.02, 0.075, 0.79, 0.03, GM.metal, 8);                                               // muzzle brake
+    for (const u of [0.805, 0.825, 0.845]) K.box(0.044, 0.012, 0.008, u, 0.03, GM.hole);
+    K.tube(0.016, 0.2, -0.26, 0.03, GM.poly);
+    K.slab([[-0.1, 0.058], [-0.32, 0.048], [-0.335, 0.04], [-0.335, -0.08], [-0.316, -0.086], [-0.17, -0.025], [-0.1, 0.014]], 0.05, GM.poly);
+    K.slab([[-0.16, 0.058], [-0.3, 0.053], [-0.3, 0.078], [-0.17, 0.08]], 0.042, GM.fde);         // cheek riser
+    K.buttpad(-0.335, -0.088, 0.044, 0.054);
+    for (const sx of [-1, 1]) K.box(0.008, 0.008, 0.2, 0.52, -0.02, GM.metal, sx * 0.012);
+    // scope: rings, tube, objective bell, eyepiece, turrets
+    for (const u of [0.0, 0.12]) { K.box(0.03, 0.02, 0.022, u, 0.083, GM.metal); K.tube(0.021, 0.022, u - 0.011, 0.1, GM.metal, 18); }
+    K.tube(0.017, 0.3, -0.1, 0.1, GM.poly, 20);
+    K.tube(0.026, 0.075, 0.2, 0.1, GM.poly, 22, 0, 0.018);
+    K.tube(0.0265, 0.02, 0.275, 0.1, GM.poly, 22);
+    K.tube(0.022, 0.06, -0.16, 0.1, GM.poly, 20, 0, 0.018);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.024, 24), GM.lens); lens.position.set(0, 0.1, -0.296); lens.rotation.y = Math.PI; g.add(lens);
+    const up = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.026, 16), GM.metal); up.position.set(0, 0.127, -0.06); g.add(up);
+    const side = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.024, 16), GM.metal); side.rotation.z = Math.PI / 2; side.position.set(0.027, 0.1, -0.06); g.add(side);
+    sightY = 0.1; tipU = 0.87; leftHand = [-0.006, -0.016, 0.4];
   }
-  // ammo counter display (rear, under the optic)
+  if (w.sight !== 'scope') sightY = holoSight(g, K, holoBase, holoU);
+  w.sightY = sightY;
+  // ammo counter display on a riser behind the optic
   const sc = document.createElement('canvas'); sc.width = 128; sc.height = 96;
   w.screenCtx = sc.getContext('2d'); w.screenTex = new THREE.CanvasTexture(sc); w.screenTex.encoding = THREE.sRGBEncoding;
-  const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.056, 0.042), new THREE.MeshBasicMaterial({ map: w.screenTex, toneMapped: false }));
-  scr.position.set(0, 0.071, 0.055); scr.rotation.x = -0.3; g.add(scr);
-  B(0.064, 0.05, 0.012, 0, 0.069, 0.046, black, -0.3);
-  B(0.03, 0.03, 0.03, 0, 0.055, 0.04, black);
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.044, 0.033), new THREE.MeshBasicMaterial({ map: w.screenTex, toneMapped: false }));
+  scr.position.set(0, 0.083, 0.043); scr.rotation.x = -0.25; g.add(scr);
+  const bez = K.box(0.05, 0.039, 0.008, -0.039, 0.082, GM.poly); bez.rotation.x = -0.25;
+  K.box(0.016, 0.014, 0.014, -0.032, 0.07, GM.metal);
   drawScreen(w);
   // hands + sleeves
-  const rh = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.085, 0.1), gloveMat); rh.position.set(0.006, -0.085, 0.06); rh.rotation.x = 0.32; g.add(rh);
-  limb(g, new THREE.Vector3(0.02, -0.11, 0.1), new THREE.Vector3(0.14, -0.3, 0.42), 0.042, sleeveMat);
-  const lh = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.06, 0.11), gloveMat); lh.position.set(-0.012, -0.03, hgZ + 0.02); g.add(lh);
-  limb(g, new THREE.Vector3(-0.03, -0.06, hgZ + 0.06), new THREE.Vector3(-0.24, -0.3, 0.2), 0.045, sleeveMat);
+  const rh = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.085, 0.095), gloveMat); rh.position.set(0.004, -0.078, 0.0); rh.rotation.x = 0.32; g.add(rh);
+  limb(g, new THREE.Vector3(0.02, -0.11, 0.035), new THREE.Vector3(0.14, -0.3, 0.42), 0.042, sleeveMat);
+  const [lx, ly, lu] = leftHand;
+  const lh = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.06, 0.11), gloveMat); lh.position.set(lx, ly, -lu); g.add(lh);
+  limb(g, new THREE.Vector3(-0.03, ly - 0.03, -lu + 0.04), new THREE.Vector3(-0.24, -0.3, 0.2), 0.045, sleeveMat);
+  if (w.pumpG) w.pumpG.add(lh); // the support hand rides the pump
   // muzzle tip + flash
-  const tip = new THREE.Object3D(); tip.position.set(0, 0.015, bEnd - 0.2); g.add(tip);
+  const tip = new THREE.Object3D(); tip.position.set(0, w.id === 'sg' ? 0.036 : w.id === 'lmg' ? 0.025 : w.id === 'smg' ? 0.034 : 0.03, -tipU); g.add(tip);
   const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
   fl.scale.setScalar(0.3); fl.visible = false; tip.add(fl);
-  w.eject = new THREE.Vector3(0.04, 0.03, -L * 0.1);
+  if (w.id === 'smg') fl.scale.setScalar(0.12); // suppressed: small flash
+  w.eject = new THREE.Vector3(0.04, 0.04, -ejectU);
   g.traverse(o => { if (o.isMesh) o.castShadow = false; });
   g.visible = false; vmScale.add(g);
   w.vm = g; w.tip = tip; w.flash = fl;
@@ -3028,7 +3166,7 @@ function update(dt) {
   // viewmodel
   kick = lerp(kick, 0, 1 - Math.exp(-14 * dt));
   swayX = lerp(swayX, 0, 1 - Math.exp(-8 * dt)); swayY = lerp(swayY, 0, 1 - Math.exp(-8 * dt));
-  const hip = new THREE.Vector3(0.19, -0.18, -0.4);
+  const hip = new THREE.Vector3(0.2, -0.185, -0.42);
   const adsP = new THREE.Vector3(0, -w.sightY * 0.62, w.sight === 'scope' ? -0.3 : -0.2);
   const vp = hip.lerp(adsP, ads);
   const sw = switchT > 0 ? switchT / 0.38 : 0;
@@ -3036,12 +3174,13 @@ function update(dt) {
   vp.x += swayX + Math.cos(P.bob) * 0.012 * bobA;
   vp.y += swayY - Math.abs(Math.sin(P.bob)) * 0.012 * bobA - sw * 0.35 - rl * 0.1 + (sprint ? -0.04 : 0);
   springStep(dt);
+  if (w.pumpG) { const pt = now - lastShot - 0.3; w.pumpG.position.z = pt > 0 && pt < 0.32 ? Math.sin(pt / 0.32 * Math.PI) * 0.075 : 0; }
   vp.z += kick * 0.04 + RS.z * (1 - ads * 0.4);
   const bd = P.bandT > 0 ? Math.min(1, Math.min(2.6 - P.bandT, P.bandT) * 4) : 0;
   vp.y -= bd * 0.35;
   if (gameOver) { const dd = Math.min(1, deathT * 1.8); vp.y -= dd * dd * 0.7; vp.x += dd * 0.15; }
   viewRoot.position.copy(vp);
-  viewRoot.rotation.set(kick * 0.06 * (1 - ads * 0.6) + RS.x * (1 - ads * 0.5) + rl * 0.45 + bd * 0.6 + (gameOver ? Math.min(1, deathT * 1.8) * 0.9 : 0), (sprint ? 0.5 : 0) + rl * -0.2 + RS.y, (sprint ? 0.25 : rl * 0.55) + RS.r + (gameOver ? Math.min(1, deathT * 1.8) * -0.8 : 0));
+  viewRoot.rotation.set(kick * 0.06 * (1 - ads * 0.6) + RS.x * (1 - ads * 0.5) + rl * 0.45 + bd * 0.6 + (gameOver ? Math.min(1, deathT * 1.8) * 0.9 : 0), (sprint ? 0.5 : 0.11 * (1 - ads)) + rl * -0.2 + RS.y, (sprint ? 0.25 : rl * 0.55) + RS.r + (gameOver ? Math.min(1, deathT * 1.8) * -0.8 : 0));
   const scoped = w.sight === 'scope' && ads > 0.85;
   w.vm.visible = !scoped;
   if (flashT > 0) { flashT -= dt; if (flashT <= 0) w.flash.visible = false; }
@@ -3109,7 +3248,7 @@ function update(dt) {
 }
 
 let slowT = 0;
-if (location.hash === '#debug') window.__range = { P, camera, dummies, step: n => { for (let i = 0; i < n; i++) update(0.05); }, kill: (i, part) => { const d = dummies[i]; damageDummy(d, { dmg: 999, head: 1, rpm: 600, name: 'TEST' }, part, d.g.position.clone().add(new THREE.Vector3(0, part === 'head' ? 1.75 : 1.3, 0)), time); }, die: () => die(dummies[2].g.position), setPose: (i, name, yaw) => { const d = dummies[i]; d.debugPose = name; if (yaw != null) d.yaw = yaw; }, squads: () => squads.map(q => q.name + ':' + (q.cleared ? 'cleared' : q.alerted ? 'ALERT' : 'idle') + ':' + q.members.filter(m => !m.dead).length), nade: () => { const d = dummies.find(x => x.mission && !x.dead); throwGrenade(d); }, info: () => ({ bullets: bullets.length, grenades: grenades.length, bleed: P.bleed, limbs: { ...P.limbs }, legInj: P.legInj, armInj: P.armInj, band: P.bandages, stam: +P.stamina.toFixed(2), decals: decals.length, parts: particles.length }), hurt: (r) => hurtPlayer(12, dummies[30].g.position, r), state: () => ({ hp: P.hp, gameOver, shooters: dummies.filter(d => d.ai.token).length, firing: dummies.filter(d => d.ai.state === 'fire' || d.ai.state === 'cool').length }) };
+if (location.hash === '#debug') window.__range = { P, camera, dummies, step: n => { for (let i = 0; i < n; i++) update(0.05); }, kill: (i, part) => { const d = dummies[i]; damageDummy(d, { dmg: 999, head: 1, rpm: 600, name: 'TEST' }, part, d.g.position.clone().add(new THREE.Vector3(0, part === 'head' ? 1.75 : 1.3, 0)), time); }, die: () => die(dummies[2].g.position), setPose: (i, name, yaw) => { const d = dummies[i]; d.debugPose = name; if (yaw != null) d.yaw = yaw; }, squads: () => squads.map(q => q.name + ':' + (q.cleared ? 'cleared' : q.alerted ? 'ALERT' : 'idle') + ':' + q.members.filter(m => !m.dead).length), W: WEAPONS, renderer, nade: () => { const d = dummies.find(x => x.mission && !x.dead); throwGrenade(d); }, info: () => ({ bullets: bullets.length, grenades: grenades.length, bleed: P.bleed, limbs: { ...P.limbs }, legInj: P.legInj, armInj: P.armInj, band: P.bandages, stam: +P.stamina.toFixed(2), decals: decals.length, parts: particles.length }), hurt: (r) => hurtPlayer(12, dummies[30].g.position, r), state: () => ({ hp: P.hp, gameOver, shooters: dummies.filter(d => d.ai.token).length, firing: dummies.filter(d => d.ai.state === 'fire' || d.ai.state === 'cool').length }) };
 // r128 treats hex colours as linear; convert every material colour once so the scene matches the intended palette
 (function linearizeColors() {
   const seen = new Set();
