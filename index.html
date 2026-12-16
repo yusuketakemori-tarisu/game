@@ -1298,9 +1298,9 @@ function makeDummy(x, z, canStrafe, opt = {}) {
   }
   // rifle (held in chest space; hands follow it via IK). The model itself is attached later (attachRifle).
   J.gun = new THREE.Group(); J.spine.add(J.gun);
-  J.grip = new THREE.Vector3(0, -0.07, 0.0); J.fore = new THREE.Vector3(0, -0.04, 0.32); J.magPt = new THREE.Vector3(0, -0.11, 0.13);
-  d.muzzle = new THREE.Object3D(); d.muzzle.position.set(0, 0.026, 0.66); J.gun.add(d.muzzle);
-  d.port = new THREE.Object3D(); d.port.position.set(-0.03, 0.034, 0.075); J.gun.add(d.port);
+  J.grip = new THREE.Vector3(0, -0.052, -0.006); J.fore = new THREE.Vector3(0, -0.045, 0.237); J.magPt = new THREE.Vector3(0, -0.07, 0.11);
+  d.muzzle = new THREE.Object3D(); d.muzzle.position.set(0, 0.023, 0.505); J.gun.add(d.muzzle);
+  d.port = new THREE.Object3D(); d.port.position.set(-0.02, 0.031, 0.065); J.gun.add(d.port);
   d.elev = opt.elev || 0; d.perch = opt.perch || null;
   d.mflash = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, color: '#ffd9a0' }));
   d.mflash.scale.setScalar(0.55); d.mflash.visible = false; d.muzzle.add(d.mflash); d.mflashT = 0;
@@ -1827,6 +1827,12 @@ function vmHand(side) {
     fingerParts(parts, [[0.02, 0.045, 0.024], [0.0, 0.058, 0.004], [-0.02, 0.054, -0.018], [-0.026, 0.048, -0.036]], 0.0105);
     fingerParts(parts, [[0.03, 0.034, -0.016], [0.022, 0.038, -0.046], [0.01, 0.032, -0.064], [0.004, 0.022, -0.07]], 0.0095);
     [[0.013, 0.01], [-0.011, 0.0098], [-0.034, 0.0088]].forEach(([y, r]) => fingerParts(parts, [[0.031, y, -0.022], [0.014, y, -0.042], [-0.012, y - 0.002, -0.036], [-0.024, y - 0.003, -0.014]], r));
+  } else if (side === 'F') { // vertical foregrip (r ≈ 0.02): palm behind-left, fingers round the front, thumb over the top
+    const R = 0.031;
+    P(rbox(0.024, 0.075, 0.05), -0.02, -0.002, 0.022);
+    P(BG.sph, -0.012, 0.03, 0.026, 0.024, 0.02, 0.024);
+    [0.016, -0.004, -0.023, -0.04].forEach((y, i) => { const pts = []; for (const a of [-30, -80, -125, -170, -215]) pts.push([R * Math.sin(a * Math.PI / 180), y, R * Math.cos(a * Math.PI / 180)]); fingerParts(parts, pts, i === 3 ? 0.0088 : 0.0102); });
+    fingerParts(parts, [[-0.018, 0.032, 0.03], [0.0, 0.04, 0.026], [0.018, 0.036, 0.014], [0.03, 0.03, -0.004]], 0.011);
   } else { // handguard: palm underneath, fingers up the left side, thumb along the right
     P(rbox(0.058, 0.022, 0.085), 0.0, -0.032, 0.0);
     P(BG.sph, 0.0, -0.036, 0.05, 0.03, 0.02, 0.03);
@@ -1912,33 +1918,162 @@ function holoSight(g, K, base, uc) {
   glass.position.set(0, base + 0.011 + wh / 2, -u1 + 0.004); g.add(glass);
   return base + 0.011 + wh / 2;
 }
+/* ---- heavy tactical rifle ----
+   Built from the user's CadQuery reference (sample.py): chamfered upper with a bulge, ejection port
+   with a bright bolt carrier, deflector, forward assist, charging handle, lower + flared magwell and
+   pins; octagonal handguard with M-LOK slots, vents and bolts; 1913 rail; suppressor with cooling
+   grooves; ribbed curved magazine; lofted grip with stippled panels; crane stock with cheek pods;
+   tunnel holo with a flip-to-side magnifier; knurled foregrip; laser module. Dimensions are the
+   reference's millimetres (X forward, Y left, Z up), scaled by k and mapped to the kit's u/v/x frame. */
+const HR_COL = {
+  receiver: ['#5A6270', 0.4, 0.38], bolt: ['#E5E9F0', 0.55, 0.25], hg: ['#9C896C', 0.25, 0.5], bolts: ['#ECEFF4', 0.55, 0.28],
+  rail: ['#434C5E', 0.45, 0.36], supp: ['#3B4252', 0.4, 0.42], mag: ['#68707E', 0.2, 0.6], grip: ['#26292E', 0.1, 0.7],
+  stock: ['#4C566A', 0.3, 0.55], sight: ['#3B4252', 0.35, 0.4], fore: ['#323842', 0.2, 0.62], laser: ['#8C7B65', 0.3, 0.5],
+};
+const stippleTex = canvasTex(64, 64, (g, w, h) => {
+  g.fillStyle = '#5a5d63'; g.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 4) for (let x = (y / 4 % 2) * 2; x < w; x += 4) { g.fillStyle = '#16181b'; g.beginPath(); g.arc(x, y, 1.3, 0, 6.3); g.fill(); }
+}, [3, 3]);
+const HR_MAT = {};
+for (const k in HR_COL) { const [c, m, r] = HR_COL[k]; HR_MAT[k] = new THREE.MeshStandardMaterial({ color: c, metalness: m, roughness: r, map: gunWear }); }
+HR_MAT.stipple = new THREE.MeshStandardMaterial({ color: '#3a3d42', roughness: 0.9, map: stippleTex });
+HR_MAT.glass = new THREE.MeshStandardMaterial({ color: '#203a46', roughness: 0.05, metalness: 0.6, emissive: '#0d1d24' });
+HR_MAT.dot = new THREE.MeshBasicMaterial({ color: '#ff3b2a' });
+HR_MAT.hole = GM.hole;
+function heavyRifle(g, k, o = {}) {
+  const M = name => (o.mats && o.mats[name]) || HR_MAT[name];
+  const U = X => (X + 47) * k / 1000, V = Z => (Z + 16) * k / 1000, S = mm => mm * k / 1000, XS = Y => -Y * k / 1000;
+  const parts = [];
+  const add = (geo, mat, parent = g) => { const m = new THREE.Mesh(geo, M(mat)); parent.add(m); return m; };
+  const shape = pts => { const s = new THREE.Shape(); s.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0], pts[i][1]); s.closePath(); return s; };
+  // side profile (X,Z mm) extruded across ±half (Y mm) with a chamfer; centre at Y
+  const ext = (pts, half, mat, ch = 1, Y = 0, parent) => {
+    const b = S(ch), t = Math.max(S(2 * half) - 2 * b, 0.0005);
+    const geo = new THREE.ExtrudeGeometry(shape(pts.map(([x, z]) => [U(x), V(z)])), { depth: t, bevelEnabled: b > 0, bevelThickness: b, bevelSize: b * 0.7, bevelOffset: -b * 0.7, bevelSegments: 1, curveSegments: 6 });
+    geo.rotateY(Math.PI / 2); geo.translate(-t / 2 + XS(Y), 0, 0);
+    return add(geo, mat, parent);
+  };
+  const box = (cx, cy, cz, lx, ly, lz, mat, ch = 1, parent) => ext([[cx - lx / 2, cz - lz / 2], [cx + lx / 2, cz - lz / 2], [cx + lx / 2, cz + lz / 2], [cx - lx / 2, cz + lz / 2]], ly / 2, mat, ch, cy, parent);
+  // turned part along X: profile [[X, r], ...] in mm, axis at (Y, Z)
+  const lathe = (prof, Y, Z, mat, seg = 20, parent) => {
+    const geo = new THREE.LatheGeometry(prof.map(([x, r]) => new THREE.Vector2(Math.max(S(r), 1e-5), U(x))), seg);
+    geo.rotateX(-Math.PI / 2); geo.translate(XS(Y), V(Z), 0);
+    return add(geo, mat, parent);
+  };
+  // flat stadium (slot) decal standing proud of a face: centre (X,Y,Z), long side along X unless rotated
+  const stadium = (len, wid) => { const s = new THREE.Shape(), r = wid / 2, a = len / 2 - r; s.absarc(a, 0, r, -Math.PI / 2, Math.PI / 2, false); s.absarc(-a, 0, r, Math.PI / 2, Math.PI * 1.5, false); return s; };
+  // slot decal on a face with outward normal n (kit frame); long side along the barrel, turned by rot
+  const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _bm4 = new THREE.Matrix4();
+  const slot = (X, Y, Z, len, wid, mat, rot = 0, n = new THREE.Vector3(Y < 0 ? 1 : -1, 0, 0), parent) => {
+    const m = add(new THREE.ShapeGeometry(stadium(S(len), S(wid)), 6), mat, parent);
+    n = n.clone().normalize(); _a.set(0, 0, -1); _b.crossVectors(n, _a);
+    _a.multiplyScalar(Math.cos(rot)).addScaledVector(_b, Math.sin(rot)); _b.crossVectors(n, _a);
+    m.quaternion.setFromRotationMatrix(_bm4.makeBasis(_a, _b, n));
+    m.position.set(XS(Y), V(Z), -U(X)); return m;
+  };
+  const cyl = (r, len, base, dir, mat, seg = 16) => { // cylinder from base (X,Y,Z) along dir (X,Y,Z)
+    const d = new THREE.Vector3(XS(dir[1]) / k * 1000, dir[2], -dir[0]).normalize();
+    const m = add(new THREE.CylinderGeometry(S(r), S(r), S(len), seg), mat);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+    m.position.set(XS(base[1]), V(base[2]), -U(base[0])).addScaledVector(d, S(len) / 2);
+    return m;
+  };
+  const sideCyl = (X, Z, r, half, mat) => { const m = add(new THREE.CylinderGeometry(S(r), S(r), S(2 * half), 14), mat); m.rotation.z = Math.PI / 2; m.position.set(0, V(Z), -U(X)); return m; };
+
+  // 1. receiver
+  box(0, 0, 15, 190, 35, 26, 'receiver', 4.5);                           // upper
+  box(-10, 0, 15, 150, 39, 14, 'receiver', 3);                           // upper bulge
+  box(18, -19.6, 15, 54, 0.6, 12, 'hole', 0);                            // ejection port (dark recess)
+  box(18, -19.9, 15, 50, 0.6, 9, 'bolt', 0);                             // bolt carrier seen through the port
+  box(-24, -21, 14, 18, 10, 14, 'receiver', 3);                          // brass deflector
+  cyl(7.5, 16, [-48, -19, 13], [0.397, -0.145, 0.906], 'receiver');      // forward assist
+  box(-102, 0, 24, 22, 46, 8, 'receiver', 2);                            // charging handle
+  ext([[-80, -25], [85, -25], [90, 2], [-90, 2]], 16, 'receiver', 2.5);  // lower
+  ext([[18, -32], [86, -32], [88, -14], [16, -14]], 19, 'receiver', 2.5); // flared magwell
+  for (const [x, z] of [[-74, -5], [76, -5], [-16, -11], [6, -13]]) sideCyl(x, z, 3.8, 17.2, 'receiver');
+  // 2. octagonal handguard: hollow, M-LOK slots on the sides, vents on the upper chamfers, cross bolts
+  const hgS = 95, hgL = 195;
+  { const w = 22, h = 24, c = 11, cz = 5;
+    const oct = [[-w + c, -h], [w - c, -h], [w, -h + c], [w, h - c], [w - c, h], [-w + c, h], [-w, h - c], [-w, -h + c]].map(([y, z]) => [XS(y), V(z + cz)]);
+    const s = shape(oct), hole = new THREE.Path(); hole.absarc(0, V(7), S(18), 0, Math.PI * 2, true); s.holes.push(hole);
+    const geo = new THREE.ExtrudeGeometry(s, { depth: S(hgL), bevelEnabled: true, bevelThickness: S(1.2), bevelSize: S(1.2), bevelOffset: -S(1.2), bevelSegments: 1, curveSegments: 16 });
+    geo.translate(0, 0, -U(hgS) - S(hgL)); add(geo, 'hg');
+    for (let i = -2; i <= 2; i++) for (const y of [-1, 1]) slot(hgS + hgL / 2 + 5 + i * 32, y * 22.15, 5, 22, 7.5, 'hole');
+    for (let i = 0; i < 8; i++) for (const y of [-1, 1]) slot(hgS + hgL / 2 + (i - 3.5) * 19, y * 16.75, 23.75, 9, 6, 'hole', 0, new THREE.Vector3(-y, 1, 0));
+    for (const x of [hgS + 14, hgS + 30]) sideCyl(x, -8, 4.5, 23.5, 'bolts');
+  }
+  // 3. 1913 rail: base profile plus teeth between the cross slots
+  { const r0 = -93, rl = 188 + hgL;
+    const prof = (z1) => shape([[-9.5, 28], [9.5, 28], [12, 32], [Math.min(12, 10 + (35.5 - z1) * 0.57), z1], [-Math.min(12, 10 + (35.5 - z1) * 0.57), z1], [-12, 32]].map(([y, z]) => [XS(y), V(z)]));
+    const base = new THREE.ExtrudeGeometry(prof(32.4), { depth: S(rl), bevelEnabled: false });
+    base.translate(0, 0, -U(r0 + rl)); const bp = [{ geo: base }];
+    const n = Math.floor(rl / 10), cx = r0 + rl / 2;
+    const tooth = shape([[-12, 32.3], [12, 32.3], [10, 35.5], [-10, 35.5]].map(([y, z]) => [XS(y), V(z)]));
+    for (let i = 0; i < n - 1; i++) {
+      const xs = cx + (i - (n - 1) / 2) * 10 + 2.7, t = new THREE.ExtrudeGeometry(tooth, { depth: S(4.6), bevelEnabled: false });
+      t.translate(0, 0, -U(xs + 4.6)); bp.push({ geo: t });
+    }
+    add(mergeGeos(bp), 'rail');
+  }
+  // 4. barrel + suppressor with three cooling grooves and an open bore
+  const bx = hgS + hgL;
+  lathe([[bx - 20, 0], [bx - 20, 10.5], [bx + 22, 10.5], [bx + 22, 0]], 0, 7, 'supp', 16);
+  lathe([[bx + 20, 0], [bx + 20, 18], [bx + 23, 21], [bx + 42, 21], [bx + 42, 19], [bx + 48, 19], [bx + 48, 21], [bx + 56, 21], [bx + 56, 19], [bx + 62, 19], [bx + 62, 21],
+    [bx + 70, 21], [bx + 70, 19], [bx + 76, 19], [bx + 76, 21], [bx + 162, 21], [bx + 165, 18], [bx + 165, 6], [bx + 150, 6], [bx + 150, 0]], 0, 7, 'supp', 24);
+  // 5. ribbed polymer magazine (its own group so reloads can drop it)
+  const mg = new THREE.Group(); g.add(mg);
+  ext([[22, -25], [82, -25], [92, -74], [112, -132], [56, -138], [34, -78]], 14, 'mag', 2.5, 0, mg);
+  ext([[54, -137], [114, -131], [116, -139], [55, -145]], 15.5, 'mag', 1.5, 0, mg);
+  for (let i = 0; i < 6; i++) {
+    const t = (i - 2.5) * 13, m = add(new THREE.BoxGeometry(S(30.4), S(5), S(52)), 'mag', mg);
+    m.rotation.x = 0.294; m.position.set(0, V(-80 - 0.957 * t), -U(68 + 0.29 * t));
+  }
+  // 6. lofted ergonomic grip with stippled side panels, base cap, trigger guard and trigger
+  const gs = o.gripScale || 1;
+  const sec = [[-22, -48, 29, 16.5], [-34, -43, 23.5, 16.2], [-45, -44, 25.5, 17.5], [-56, -47.5, 24, 18], [-68, -49.5, 26, 18.2], [-80, -52.5, 24.5, 18], [-91, -55, 26.5, 18.5], [-100, -57.5, 25, 18.2], [-106, -58.5, 28, 19.5], [-108.5, -58.5, 22, 15]];
+  add(ringGeo(sec.map(([z, x, rx, ry]) => [V(z), S(ry) * gs, S(rx) * gs, -U(x)]), 18), 'grip');
+  for (const [x, z, l, w] of [[-45, -45, 26, 16], [-49.5, -67, 28, 17], [-54.5, -89, 27, 16]]) for (const y of [-1, 1]) slot(x, y * (17.6 * gs + 0.25 / k), z, l * gs, w * gs, 'stipple', -0.244);
+  ext([[-22, -25], [24, -25], [24, -49], [-22, -49], [-22, -43], [18, -43], [18, -29], [-22, -29]], 7, 'grip', 1.5);
+  ext([[-3, -25], [3, -25], [-2, -34], [-7, -42], [-11, -40], [-6, -32]], 2.8, 'bolts', 0.3);
+  // 7. crane stock: buffer tube, frame, cheek pods, sling slot
+  const sl = 135;
+  lathe([[-95, 0], [-95, 15.5], [-95 - sl, 15.5], [-95 - sl, 0]], 0, 14, 'stock', 18);
+  ext([[-125, 26], [-95 - sl - 22, 30], [-95 - sl - 32, -70], [-95 - sl + 10, -70], [-170, -14], [-125, -14]], 18.5, 'stock', 4);
+  for (const y of [-18, 18]) lathe([[-135, 0], [-135, 12], [-238 + 5, 12], [-238, 7], [-238, 0]], y, 8, 'stock', 16);
+  for (const y of [-1, 1]) slot(-95 - sl + 2, y * 18.7, -52, 20, 7, 'hole');
+  // 8. tunnel holo sight (walls, floor, roof, front glass, red dot) + magnifier flipped to the right side
+  const hood = [[15, 35.5], [72, 35.5], [64, 74], [21, 74]];
+  for (const y of [-15.5, 15.5]) ext(hood, 2.5, 'sight', 1, y);
+  ext([[15, 35.5], [72, 35.5], [70.6, 42], [16, 42]], 13.2, 'sight', 0.6);
+  ext([[19.9, 67], [65.4, 67], [64, 74], [21, 74]], 13.2, 'sight', 0.6);
+  if (!o.noGlass) { const gl = new THREE.Mesh(new THREE.PlaneGeometry(S(26), S(25)), new THREE.MeshStandardMaterial({ color: '#7fb6c8', transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0.5, depthWrite: false }));
+    gl.position.set(0, V(54.5), -U(60)); g.add(gl);
+    if (o.dot) { const d = add(new THREE.CircleGeometry(S(0.9), 10), 'dot'); d.position.set(0, V(54.5), -U(60) - 0.0005); } }
+  box(-34, -16, 45, 30, 10, 10, 'sight', 1.5);                         // magnifier mount, hinged to the right
+  lathe([[-68, 0], [-68, 13], [-66, 15.5], [-2, 15.5], [0, 13], [0, 0]], -30, 46, 'sight', 18);
+  for (const x of [-68.2, 0.2]) { const l = add(new THREE.CircleGeometry(S(12), 16), 'glass'); l.position.set(XS(-30), V(46), -U(x)); if (x < 0) l.rotation.y = Math.PI; }
+  // 9. knurled vertical foregrip
+  const fx = hgS + 95;
+  box(fx, 0, -21, 38, 26, 10, 'fore', 2.5);
+  { const geo = new THREE.LatheGeometry([[0, -26], [15.5, -26], [15.5, -79.5], [11, -84], [0, -84]].map(([r, z]) => new THREE.Vector2(Math.max(S(r), 1e-5), V(z))).reverse(), 18);
+    const m = add(geo, 'fore'); m.position.z = -U(fx);
+    for (let i = 0; i < 9; i++) { const r = add(new THREE.CylinderGeometry(S(16.2), S(16.2), S(2.2), 18), 'fore'); r.position.set(0, V(-55 + (i - 4) * 4.5), -U(fx)); } }
+  // 10. laser module on the right of the handguard
+  box(hgS + 135, -28, 6, 68, 22, 26, 'laser', 3);
+  { const l = lathe([[hgS + 169, 0], [hgS + 169, 6.5], [hgS + 175, 6.5], [hgS + 175, 0]], -28, 8, 'glass', 14); }
+  return {
+    mag: mg, tipU: U(bx + 165), sightY: V(54.5), ejectU: U(18), borV: V(7),
+    gripC: [0, V(-64), -U(-53)], foreC: [0, V(-58), U(fx)], magC: [0, V(-40), U(52)], portX: XS(-19), portV: V(15),
+  };
+}
 function buildGun(w) {
   const g = new THREE.Group(), K = gunKit(g);
   let tipU, leftHand, sightY = 0.1175, holoBase = 0.077, holoU = 0.045, ejectU = 0.07;
   if (w.id === 'ar') {
-    // modern carbine: tan upper + long free-float handguard, black lower, skeletal stock
-    K.slab([[-0.06, 0.02], [0.2, 0.02], [0.2, 0.062], [0.19, 0.067], [-0.05, 0.067], [-0.06, 0.058]], 0.054, GM.fde);
-    K.box(0.004, 0.022, 0.058, 0.07, 0.04, GM.hole, 0.029);                                    // ejection port
-    K.tube(0.008, 0.016, 0.025, 0.048, GM.metal, 10, 0.031).rotation.set(0, 0, Math.PI / 2);  // forward assist
-    K.slab([[-0.055, 0.022], [0.17, 0.022], [0.17, 0.0], [0.158, -0.02], [0.075, -0.02], [0.065, -0.018], [0.0, -0.018], [-0.02, -0.028], [-0.045, -0.028], [-0.055, -0.008]], 0.05, GM.poly);
-    K.slab([[0.074, -0.018], [0.162, -0.018], [0.166, -0.048], [0.07, -0.048]], 0.054, GM.poly);  // flared magwell
-    K.slab([[0.087, -0.046], [0.152, -0.046], [0.168, -0.095], [0.192, -0.152], [0.206, -0.198], [0.146, -0.214], [0.131, -0.162], [0.108, -0.102]], 0.026, GM.poly); // curved magazine
-    K.slab([[0.142, -0.205], [0.21, -0.19], [0.215, -0.205], [0.146, -0.226]], 0.03, GM.poly);
-    for (let i = 0; i < 4; i++) K.box(0.028, 0.004, 0.035, 0.122 + i * 0.012, -0.09 - i * 0.025, GM.hole);
-    K.grip(GM.poly);
-    K.slab([[0.2, -0.008], [0.2, 0.067], [0.555, 0.067], [0.565, 0.058], [0.565, 0.004], [0.552, -0.012], [0.212, -0.012]], 0.058, GM.fde);   // handguard
-    K.slots(0.245, 6, 0.052, 0.03, 0.0305); K.slots(0.245, 6, 0.052, -0.004, 0.0305, 0.026, 0.006);
-    K.rail(-0.055, 0.56, 0.067);
-    K.tube(0.011, 0.095, 0.565, 0.03, GM.steel);
-    K.tube(0.016, 0.058, 0.655, 0.03, GM.metal, 8);                                            // compensator
-    for (const u of [0.668, 0.684, 0.7]) { K.box(0.036, 0.006, 0.006, u, 0.03, GM.hole); K.box(0.008, 0.004, 0.007, u, 0.046, GM.hole); }
-    K.tube(0.016, 0.2, -0.26, 0.03, GM.poly);                                                   // buffer tube
-    K.slab([[-0.11, 0.056], [-0.3, 0.047], [-0.315, 0.04], [-0.315, -0.074], [-0.296, -0.08], [-0.18, -0.02], [-0.11, 0.012]], 0.044, GM.poly, { holes: [[[-0.2, 0.034], [-0.289, 0.03], [-0.289, -0.046], [-0.222, -0.01]]] });
-    K.buttpad(-0.315, -0.082, 0.046, 0.05);
-    K.box(0.05, 0.008, 0.022, -0.05, 0.061, GM.metal); K.box(0.012, 0.006, 0.012, -0.045, 0.061, GM.metal, 0.03);   // charging handle
-    K.box(0.02, 0.012, 0.018, 0.538, 0.082, GM.poly);                                           // folded front sight
-    K.slab([[0.33, -0.012], [0.402, -0.012], [0.37, -0.046], [0.343, -0.042]], 0.03, GM.poly);  // angled foregrip
-    tipU = 0.715; leftHand = [-0.005, -0.04, 0.36];
+    // heavy tactical rifle after the user's CadQuery reference (see heavyRifle)
+    const sub = new THREE.Group(), R = heavyRifle(sub, 1.3, { gripScale: 0.77, dot: true });
+    g.add(mergeByMat(sub));
+    tipU = R.tipU; sightY = R.sightY; ejectU = R.ejectU; leftHand = [0, R.foreC[1], R.foreC[2]]; w.ownSight = true; w.gripC = R.gripC;
   } else if (w.id === 'smg') {
     // compact grey polymer SMG with integral suppressor and folding skeleton stock
     K.slab([[-0.045, 0.0], [0.205, 0.0], [0.205, 0.062], [0.195, 0.067], [-0.035, 0.067], [-0.045, 0.056]], 0.056, GM.grey);
@@ -2031,28 +2166,36 @@ function buildGun(w) {
     const side = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.024, 16), GM.metal); side.rotation.z = Math.PI / 2; side.position.set(0.027, 0.1, -0.06); g.add(side);
     sightY = 0.1; tipU = 0.87; leftHand = [-0.006, -0.016, 0.4];
   }
-  if (w.sight !== 'scope') sightY = holoSight(g, K, holoBase, holoU);
+  if (w.sight !== 'scope' && !w.ownSight) sightY = holoSight(g, K, holoBase, holoU);
   w.sightY = sightY;
   // ammo counter display on a riser behind the optic
   const sc = document.createElement('canvas'); sc.width = 128; sc.height = 96;
   w.screenCtx = sc.getContext('2d'); w.screenTex = new THREE.CanvasTexture(sc); w.screenTex.encoding = THREE.sRGBEncoding;
   const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.044, 0.033), new THREE.MeshBasicMaterial({ map: w.screenTex, toneMapped: false }));
-  scr.position.set(0, 0.083, 0.043); scr.rotation.x = -0.25; g.add(scr);
-  const bez = K.box(0.05, 0.039, 0.008, -0.039, 0.082, GM.poly); bez.rotation.x = -0.25;
-  K.box(0.016, 0.014, 0.014, -0.032, 0.07, GM.metal);
+  if (w.ownSight) { // AR: on a side mount left of the tunnel sight, angled to the eye, clear of the sight line
+    const sm = new THREE.Group(); sm.position.set(-0.046, 0.083, -0.07); sm.rotation.set(-0.15, 0.55, 0); g.add(sm);
+    scr.position.z = 0.0045; sm.add(scr);
+    sm.add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.039, 0.008), GM.poly));
+    K.box(0.03, 0.01, 0.012, 0.07, 0.075, GM.metal, -0.03);
+  } else {
+    scr.position.set(0, 0.083, 0.043); scr.rotation.x = -0.25; g.add(scr);
+    const bez = K.box(0.05, 0.039, 0.008, -0.039, 0.082, GM.poly); bez.rotation.x = -0.25;
+    K.box(0.016, 0.014, 0.014, -0.032, 0.07, GM.metal);
+  }
   drawScreen(w);
   // hands + sleeves
-  const rh = vmHand('R'); rh.position.set(0.004, -0.078, 0.0); rh.rotation.x = 0.32; g.add(rh);
+  const rh = vmHand('R'); g.add(rh);
+  if (w.gripC) { rh.position.set(0, w.gripC[1] + 0.012, w.gripC[2] - 0.002); rh.rotation.x = -0.1; } else { rh.position.set(0.004, -0.078, 0.0); rh.rotation.x = 0.32; }
   limb(g, new THREE.Vector3(0.02, -0.11, 0.035), new THREE.Vector3(0.14, -0.3, 0.42), 0.042, sleeveMat);
   const [lx, ly, lu] = leftHand;
-  const lh = vmHand('L'); lh.position.set(lx, ly, -lu); g.add(lh);
+  const lh = vmHand(w.id === 'ar' ? 'F' : 'L'); lh.position.set(lx, ly, -lu); g.add(lh);
   limb(g, new THREE.Vector3(-0.03, ly - 0.03, -lu + 0.04), new THREE.Vector3(-0.24, -0.3, 0.2), 0.045, sleeveMat);
   if (w.pumpG) w.pumpG.add(lh); // the support hand rides the pump
   // muzzle tip + flash
   const tip = new THREE.Object3D(); tip.position.set(0, w.id === 'sg' ? 0.036 : w.id === 'lmg' ? 0.025 : w.id === 'smg' ? 0.034 : 0.03, -tipU); g.add(tip);
   const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
   fl.scale.setScalar(0.3); fl.visible = false; tip.add(fl);
-  if (w.id === 'smg') fl.scale.setScalar(0.12); // suppressed: small flash
+  if (w.id === 'smg' || w.id === 'ar') fl.scale.setScalar(w.id === 'ar' ? 0.15 : 0.12); // suppressed: small flash
   w.eject = new THREE.Vector3(0.04, 0.04, -ejectU);
   g.traverse(o => { if (o.isMesh) o.castShadow = false; });
   g.visible = false; vmScale.add(g);
@@ -2073,46 +2216,20 @@ function mergeByMat(group) {
   return out;
 }
 const ENEMY_RIFLE = (() => {
-  const g = new THREE.Group(), K = gunKit(g);
-  const dotLens = new THREE.MeshStandardMaterial({ color: '#2a0d0b', roughness: 0.05, metalness: 0.4, emissive: '#ff3b2a', emissiveIntensity: 0.35 });
+  const g = new THREE.Group(), H = HR_MAT;
+  const mats = { rail: H.receiver, supp: H.receiver, sight: H.receiver, bolt: H.bolts, laser: H.hg, fore: H.stock, grip: H.stock, stipple: H.stock };
+  const R = heavyRifle(g, 1.0, { mats, noGlass: true });
   const webbing = new THREE.MeshStandardMaterial({ color: '#4a4636', roughness: 0.95 });
-  K.slab([[-0.05, 0.0], [0.19, 0.0], [0.19, 0.058], [0.18, 0.064], [-0.04, 0.064], [-0.05, 0.054]], 0.052, GM.metal);               // upper receiver
-  K.box(0.004, 0.02, 0.05, 0.075, 0.034, GM.hole, 0.027);                                                                          // ejection port
-  K.slab([[-0.045, 0.002], [0.165, 0.002], [0.165, -0.018], [0.074, -0.02], [0.0, -0.02], [-0.025, -0.028], [-0.045, -0.012]], 0.048, GM.poly);
-  K.slab([[0.076, -0.018], [0.156, -0.018], [0.158, -0.042], [0.072, -0.042]], 0.05, GM.poly);                                       // magwell
-  K.grip(GM.poly);
-  K.box(0.012, 0.004, 0.016, 0.02, -0.005, GM.metal, 0.026);                                                                       // selector
-  K.slab([[0.19, -0.008], [0.19, 0.058], [0.43, 0.058], [0.44, 0.05], [0.44, 0.0], [0.428, -0.014], [0.2, -0.014]], 0.058, GM.olive); // handguard
-  K.slots(0.215, 5, 0.044, 0.026, 0.0305, 0.03, 0.012);
-  for (let u = 0.215; u < 0.42; u += 0.02) K.box(0.05, 0.004, 0.008, u, -0.016, GM.hole);
-  K.rail(-0.045, 0.43, 0.064);
-  K.tube(0.0105, 0.16, 0.44, 0.026, GM.steel);                                                                                      // barrel
-  K.slab([[0.5, 0.02], [0.53, 0.02], [0.53, 0.066], [0.522, 0.082], [0.508, 0.082], [0.5, 0.066]], 0.018, GM.metal);                // front sight block
-  K.tube(0.016, 0.07, 0.59, 0.026, GM.metal, 8);                                                                                    // muzzle brake
-  for (const u of [0.605, 0.625, 0.645]) K.box(0.036, 0.008, 0.008, u, 0.026, GM.hole);
-  K.tube(0.015, 0.16, -0.2, 0.03, GM.poly);                                                                                         // buffer tube
-  K.slab([[-0.05, 0.05], [-0.27, 0.042], [-0.282, 0.034], [-0.282, -0.068], [-0.268, -0.074], [-0.17, -0.022], [-0.05, 0.0]], 0.036, GM.poly,
-    { holes: [[[-0.085, 0.036], [-0.255, 0.03], [-0.255, -0.05], [-0.178, -0.008], [-0.085, 0.012]]] });
-  K.buttpad(-0.282, -0.076, 0.044, 0.04);
-  K.box(0.04, 0.008, 0.02, -0.04, 0.059, GM.metal);                                                                                 // charging handle
-  K.box(0.03, 0.012, 0.04, 0.06, 0.07, GM.metal);                                                                                    // red dot mount
-  K.tube(0.018, 0.05, 0.035, 0.096, GM.poly, 16);                                                                                   // red dot body
-  K.tube(0.0185, 0.004, 0.083, 0.096, dotLens, 16);
-  K.tube(0.006, 0.012, 0.055, 0.12, GM.metal, 10);                                                                                  // turret
-  // sling: front swivel under the handguard to the stock, sagging under its own weight
-  const sA = new THREE.Vector3(0.026, -0.015, -0.4), sB = new THREE.Vector3(0.026, -0.06, 0.25);
+  // sling: from under the handguard to the stock, sagging under its own weight
+  const sA = new THREE.Vector3(0.024, -0.03, -0.3), sB = new THREE.Vector3(0.022, -0.04, 0.17);
   let prev = sA.clone();
   for (let i = 1; i <= 8; i++) {
-    const t = i / 8, p = sA.clone().lerp(sB, t); p.y -= Math.sin(t * Math.PI) * 0.13;
+    const t = i / 8, p = sA.clone().lerp(sB, t); p.y -= Math.sin(t * Math.PI) * 0.12;
     const seg = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.022, p.distanceTo(prev)), webbing);
     seg.position.copy(p).add(prev).multiplyScalar(0.5); seg.lookAt(p); g.add(seg); prev = p;
   }
-  const mg = new THREE.Group(), MK = gunKit(mg);
-  const magMat = new THREE.MeshStandardMaterial({ color: '#7d6a4e', roughness: 0.62, metalness: 0.1, map: gunWear });
-  MK.slab([[0.082, -0.02], [0.15, -0.02], [0.157, -0.07], [0.176, -0.128], [0.188, -0.168], [0.132, -0.184], [0.122, -0.142], [0.104, -0.084]], 0.026, magMat);
-  MK.slab([[0.128, -0.176], [0.192, -0.16], [0.196, -0.175], [0.13, -0.193]], 0.03, GM.poly);
-  for (let i = 0; i < 3; i++) MK.box(0.028, 0.004, 0.03, 0.118 + i * 0.016, -0.075 - i * 0.03, GM.hole);
-  const body = mergeByMat(g), mag = mergeByMat(mg); mag.name = 'mag';
+  g.remove(R.mag);
+  const body = mergeByMat(g), mag = mergeByMat(R.mag); mag.name = 'mag';
   const root = new THREE.Group(), flip = new THREE.Group(); flip.rotation.y = Math.PI; flip.add(body, mag); root.add(flip);
   return root;
 })();
@@ -3873,7 +3990,7 @@ function update(dt) {
 }
 
 let slowT = 0, fps = 0, fpsN = 0, fpsT = 0, fpsLast = performance.now() / 1000;
-if (location.hash === '#debug') window.__range = { P, camera, dummies, step: n => { for (let i = 0; i < n; i++) update(0.05); }, kill: (i, part) => { const d = dummies[i]; damageDummy(d, { dmg: 999, head: 1, rpm: 600, name: 'TEST' }, part, d.g.position.clone().add(new THREE.Vector3(0, part === 'head' ? 1.75 : 1.3, 0)), time); }, die: () => die(dummies[2].g.position), setPose: (i, name, yaw) => { const d = dummies[i]; d.debugPose = name; if (yaw != null) d.yaw = yaw; }, squads: () => squads.map(q => q.name + ':' + (q.cleared ? 'cleared' : q.alerted ? 'ALERT' : 'idle') + ':' + q.members.filter(m => !m.dead).length), W: WEAPONS, renderer, nade: () => { const d = dummies.find(x => x.mission && !x.dead); throwGrenade(d); }, info: () => ({ eBullets: eBullets.length, states: dummies.filter(d => !d.inactive && !d.dead).map(d => d.ai.state[0] + (d.ai.reloadT > 0 ? 'R' : '') + (d.perch ? '^' : '')).join(''), prone: dummies.filter(d => d.proneK > 0.5).length, bullets: bullets.length, grenades: grenades.length, bleed: P.bleed, limbs: { ...P.limbs }, legInj: P.legInj, armInj: P.armInj, band: P.bandages, stam: +P.stamina.toFixed(2), decals: decals.length, parts: particles.length }), hurt: (r) => hurtPlayer(12, dummies[30].g.position, r), setQ: (q) => { S.quality = q; applyQuality(); }, setEnemy: (i) => { S.enemy = i; renderSettings(); resetLife(); }, reload: (i) => { dummies[i].ai.reloadT = ENEMY_RELOAD; }, radio: () => radioQ.length, state: () => ({ hp: P.hp, gameOver, shooters: dummies.filter(d => d.ai.token).length, firing: dummies.filter(d => d.ai.state === 'fire' || d.ai.state === 'cool').length }) };
+if (location.hash === "#debug") window.__range = { P, camera, dummies, heavyRifle, GM, HR_MAT, step: n => { for (let i = 0; i < n; i++) update(0.05); }, kill: (i, part) => { const d = dummies[i]; damageDummy(d, { dmg: 999, head: 1, rpm: 600, name: 'TEST' }, part, d.g.position.clone().add(new THREE.Vector3(0, part === 'head' ? 1.75 : 1.3, 0)), time); }, die: () => die(dummies[2].g.position), setPose: (i, name, yaw) => { const d = dummies[i]; d.debugPose = name; if (yaw != null) d.yaw = yaw; }, squads: () => squads.map(q => q.name + ':' + (q.cleared ? 'cleared' : q.alerted ? 'ALERT' : 'idle') + ':' + q.members.filter(m => !m.dead).length), W: WEAPONS, renderer, nade: () => { const d = dummies.find(x => x.mission && !x.dead); throwGrenade(d); }, info: () => ({ eBullets: eBullets.length, states: dummies.filter(d => !d.inactive && !d.dead).map(d => d.ai.state[0] + (d.ai.reloadT > 0 ? 'R' : '') + (d.perch ? '^' : '')).join(''), prone: dummies.filter(d => d.proneK > 0.5).length, bullets: bullets.length, grenades: grenades.length, bleed: P.bleed, limbs: { ...P.limbs }, legInj: P.legInj, armInj: P.armInj, band: P.bandages, stam: +P.stamina.toFixed(2), decals: decals.length, parts: particles.length }), hurt: (r) => hurtPlayer(12, dummies[30].g.position, r), setQ: (q) => { S.quality = q; applyQuality(); }, setEnemy: (i) => { S.enemy = i; renderSettings(); resetLife(); }, reload: (i) => { dummies[i].ai.reloadT = ENEMY_RELOAD; }, radio: () => radioQ.length, state: () => ({ hp: P.hp, gameOver, shooters: dummies.filter(d => d.ai.token).length, firing: dummies.filter(d => d.ai.state === 'fire' || d.ai.state === 'cool').length }) };
 // r128 treats hex colours as linear; convert every material colour once so the scene matches the intended palette
 (function linearizeColors() {
   const seen = new Set();
