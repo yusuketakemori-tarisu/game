@@ -23,3 +23,9 @@ OutDoc 資料（RoomInventory_CS / Reservation_CS / HotelBooking_Portal）をも
 - 作成時のステータスは「確定（Confirmed）」
 - Excel（Hotel_Master_Bootstrap.xlsx 等）の中身は資料に無いため、客室・料金・利用者・予約はサンプル
 - データはブラウザの localStorage に保存（サーバーや共有DBはなし）
+
+## ER図
+
+![ER図](er.png)
+
+元データは [`er.mmd`](er.mmd)（Mermaid）。実線は資料で外部キーとして定義された関連、点線は型が Integer / Text のままアプリ内で参照として使っている関連です。

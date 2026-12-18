@@ -1,0 +1,55 @@
+erDiagram
+    %% 実線 = 資料で外部キー(FK)として定義された関連
+    %% 点線 = 型は Integer / Text だが、アプリ内で参照として使っている関連
+
+    %% ---- System ----
+    User {
+        LongInteger Id PK
+        Text Name
+    }
+
+    %% ---- RoomInventory_CS ----
+    RoomType {
+        LongInteger Id PK
+        Text Name "50"
+        Integer MaxOccupancy
+        Integer BasePrice
+        Text Description "50"
+    }
+    Room {
+        LongInteger Id PK
+        Integer RoomNumber
+        Text RoomTypeId "50, RoomType.Id を文字列で保持"
+        Integer Floor
+    }
+
+    %% ---- Reservation_CS ----
+    Reservation {
+        LongInteger Id PK
+        Text ReservationCode "50"
+        Integer GuestUserId "User.Id を保持"
+        Date CheckInDate
+        Date CheckOutDate
+        Integer StatusId FK
+        Integer TotalAmount
+    }
+    ReservationDetail {
+        LongInteger Id PK
+        LongInteger ReservationId FK
+        LongInteger RoomTypeId FK
+        Integer RoomId "Room.Id を保持"
+        Integer GuestCount
+    }
+    ReservationStatus {
+        Integer Id PK
+        Text Label "Pending / Confirmed / CheckedIn / Canceled"
+        Integer Order
+        Boolean Is_Active
+    }
+
+    RoomType ||..o{ Room : "分類する"
+    RoomType ||--o{ ReservationDetail : "予約されるタイプ"
+    Room ||..o{ ReservationDetail : "割り当てられる"
+    Reservation ||--|{ ReservationDetail : "明細を持つ"
+    ReservationStatus ||--o{ Reservation : "状態"
+    User ||..o{ Reservation : "予約者"
